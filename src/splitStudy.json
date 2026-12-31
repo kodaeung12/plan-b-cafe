@@ -1,14 +1,14 @@
 {
-  "week": "2026-12-20",
-  "starts": 2074,
-  "paired": 2074,
-  "soloStarts": 1536,
-  "serialDistinct": 678,
-  "splitDistinct": 856,
-  "serialOutside": 619,
-  "splitOutside": 937,
-  "gainedOutside": 340,
+  "week": "2026-12-27",
+  "starts": 2055,
+  "paired": 2055,
+  "soloStarts": 1532,
+  "serialDistinct": 692,
+  "splitDistinct": 821,
+  "serialOutside": 741,
+  "splitOutside": 1135,
+  "gainedOutside": 416,
   "lostOutside": 22,
-  "serialWithin1400": 2038,
-  "splitWithin1400": 2038
+  "serialWithin1400": 2021,
+  "splitWithin1400": 2021
 }

@@ -8,7 +8,7 @@ import { SpotTile } from './DotMaps';
 import study from './splitStudy.json';
 import { ext } from './Details';
 import {
-  answerSpread, areas, dataset, planFor, place, span, originPath, lastStartKey, readLastStart, areaCode, changeText, isLocal,
+  answerSpread, areas, dataset, mentionLabel, planFor, place, span, originPath, lastStartKey, readLastStart, areaCode, changeText, isLocal,
   isOrigin, loadArea, questionLink, sinceChange, weekChange, weekLabel, weekNews, type LastStart, type Venue,
 } from './places';
 
@@ -365,7 +365,7 @@ export function Home({
                 <div className="demoName">
                   <span>{['가려던 카페', '플랜 B', '플랜 C'][i]}</span>
                   <strong>{v.short}</strong>
-                  <small>{i ? v.model + '만 언급 · ' + v.count + '/4주' : v.addr}</small>
+                  <small>{i ? mentionLabel(v) : v.addr}</small>
                 </div>
               </li>
             ))}

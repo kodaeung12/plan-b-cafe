@@ -125,8 +125,8 @@ async function run(viewport, mobile) {
     await demo.click();
     const seongsu = new URL('seongsu/daelim/', base);
     await page.waitForURL((url) => url.pathname === seongsu.pathname && url.searchParams.get('split') === '1');
-    const pair = ['브루잉 세레모니', '클래식 해례커피 성수본점'];
-    const pairIds = 'brewing,haerye';
+    const pair = ['클래식 해례커피 성수본점', '따우전드 성수점'];
+    const pairIds = 'haerye,thousand';
     await checkRoles(pair);
     assert.equal(new URL(page.url()).searchParams.get('pair'), pairIds);
     await page.locator('.study summary').click();
@@ -152,7 +152,7 @@ async function run(viewport, mobile) {
     const join = await readShare('자리 잡았어');
     assert.ok(join.includes(pair[0]));
     const meeting = sharedUrl(join, 'meet/');
-    assert.equal(meeting.pathname, new URL('meet/brewing/', base).pathname);
+    assert.equal(meeting.pathname, new URL('meet/haerye/', base).pathname);
     await load(page, meeting);
     await page.getByRole('heading', { name: pair[0], level: 1 }).waitFor();
     await noOverflow(page, '합류 장소');

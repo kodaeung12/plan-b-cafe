@@ -25,6 +25,26 @@ test('분담 초대는 두 역할을 뒤집고 합류 요청은 발신자의 약
   }
 });
 
+test('이번 추천에 빠진 성수 조합의 공유 링크도 목적지와 진행 상태를 유지한다', () => {
+  const pair: [string, string] = ['brewing', 'haerye'];
+  const items = ['brewing', 'haerye', 'thousand'].map((id) => place(id).item);
+  const prior = items.map(({ counts, extra }) => ({ counts, extra }));
+  try {
+    // In a later window, brewing has lost its repeat mention while a different pair qualifies.
+    for (const [i, item] of items.entries()) {
+      item.counts = [i === 0 ? 1 : 2, 0, 0, 0, 0, 0];
+      item.extra = 0;
+    }
+    assert.ok(!options('daelim').some((choice) => choice.join() === pair.join()));
+    assert.deepEqual(readPlan('daelim', '?pair=brewing,haerye&step=1'), { start: 'daelim', pair, step: 1 });
+    const friend = readRoute('daelim', '?pair=brewing,haerye&split=2');
+    assert.deepEqual(friend, { start: 'daelim', pair, scout: 2, step: 0 });
+    assert.equal(assignments(friend).mine.id, 'haerye');
+  } finally {
+    items.forEach((item, i) => Object.assign(item, prior[i]));
+  }
+});
+
 test('10m 단위로 올림해 1km가 되는 거리는 km로 적는다', () => {
   assert.deepEqual(
     [4, 994, 995, 999.9, 1000, 1049].map(metres),
@@ -63,24 +83,21 @@ test('게시 장소와 출처 링크는 검증된 엔티티, 좌표, 주소를 �
   assert.equal(new URL(place('haerye').mapUrl).pathname, '/p/entry/place/1870682567');
 });
 
-test('장소는 최신 6개 서비스의 단독 반복 또는 공통 언급 기준을 충족한다', () => {
-  for (const key of origins) {
+test('검증한 성수 장소의 AI 근거와 단독 반복 여부는 게시된 언급을 따른다', () => {
+  for (const key of [...origins, ...picks]) {
     const venue = place(key);
-    assert.ok(venue.active >= 4);
-    assert.equal(venue.qualified, false);
+    const { counts, weekly, extra } = venue.item;
+    assert.equal(weekly.length, dataset.weeks.length);
+    assert.deepEqual(counts, dataset.models.map((_, i) => weekly.reduce((sum, row) => sum + row[i], 0)));
+    assert.equal(venue.active, counts.filter(Boolean).length);
+    assert.equal(venue.qualified, venue.active === 1 && venue.count >= 2 && extra === 0);
+    assert.equal(venue.count, Math.max(...counts));
   }
-  for (const key of picks) {
-    const venue = place(key);
-    assert.equal(venue.qualified, true);
-    assert.equal(venue.active, 1);
-    assert.equal(venue.item.extra, 0);
-    assert.ok(venue.count >= 2 && venue.count <= 4);
-    const modelIndex = dataset.models.indexOf(venue.model);
-    assert.ok(modelIndex >= 0);
-    assert.equal(venue.item.weekly.reduce((sum, row) => sum + row[modelIndex], 0), venue.count);
+  if (dataset.week === '2026-12-27') {
+    assert.deepEqual(picks.filter((id) => place(id).qualified), ['haerye']);
+    assert.equal(place('brewing').active, 2);
+    assert.equal(place('thousand').active, 2);
   }
-  assert.equal(place('haerye').model, '네이버 AI탭');
-  assert.equal(place('thousand').model, '네이버 AI 브리핑');
 });
 
 test('출발지마다 유효한 두 후보를 배치하고 직선 구간의 합을 구한다', () => {
@@ -99,9 +116,12 @@ test('출발지마다 유효한 두 후보를 배치하고 직선 구간의 합�
     const pairs = options(start);
     assert.ok(pairs.length > 0);
     assert.equal(new Set(pairs.map(pair => pair.join())).size, pairs.length);
+    const repeats = picks.filter((id) => place(id).qualified && distance(start, id) <= 680);
+    const hasRepeatPair = repeats.some((a, i) => repeats.slice(i + 1).some((b) => distance(a, b) <= 800));
     for (const [near, far] of pairs) {
       assert.notEqual(near, far);
-      assert.ok(place(near).qualified && place(far).qualified);
+      assert.ok(isPick(near) && isPick(far));
+      assert.equal(place(near).qualified && place(far).qualified, hasRepeatPair);
       assert.ok(distance(start, near) <= distance(start, far));
       assert.ok(distance(start, far) <= 680);
       assert.ok(distance(near, far) <= 800);
@@ -182,16 +202,23 @@ test('출발지 지역만 읽어도 행정경계 너머의 AI 추천을 가져�
   assert.deepEqual(options(start), onlyOriginLoaded);
 });
 
-test('둘이 나눠 찾기는 대림창고에서 서로 다른 두 서비스의 후보를 가까운 순으로 배치한다', () => {
+test('둘이 나눠 찾기는 대림창고에서 이번 주 AI 근거와 각자 갈 거리로 조합을 정한다', () => {
   const baseline = options('daelim');
   const split = splitOptions('daelim');
-  assert.deepEqual(split[0], ['brewing', 'haerye']);
   assert.deepEqual(options('daelim'), baseline);
   assert.deepEqual(planFor('daelim').pair, ['haerye', 'thousand']);
   const facts = splitFacts('daelim', split[0]);
-  assert.ok(facts.distinct && facts.outside);
-  assert.deepEqual(facts.sourceModels, ['Claude', 'Gemini', 'ChatGPT', '구글 AI 개요']);
-  assert.equal(splitFacts('brook', ['standard', 'farben']).outside, false);
+  if (dataset.week === '2026-12-20') {
+    assert.deepEqual(split[0], ['brewing', 'haerye']);
+    assert.ok(facts.distinct && facts.outside);
+  }
+  if (dataset.week === '2026-12-27') {
+    assert.deepEqual(split[0], ['haerye', 'thousand']);
+    assert.ok(facts.outside);
+    assert.equal(facts.distinct, false);
+    assert.equal(splitFacts('daelim', ['brewing', 'haerye']).outside, false);
+  }
+  assert.deepEqual(facts.sourceModels, dataset.models.filter((_, i) => place('daelim').item.counts[i] > 0));
 
   for (const pair of split) {
     assert.ok(baseline.some((p) => p.every((id) => pair.includes(id))));
@@ -322,7 +349,7 @@ test('지난번 출발지는 장소 ID와 이름, 지역만 남기고 좌표나 
     name: '대림창고',
     label: '서울 성수동',
     week: dataset.week,
-    now: ['Claude', 'Gemini', 'ChatGPT'],
+    now: weekChange(place('daelim'))!.now,
   });
   assert.deepEqual(readLastStart(JSON.stringify(saved)), saved);
   const national = { id: '51130-0123456789', name: '어느 카페', label: '강원 원주시' };
@@ -354,18 +381,19 @@ test('지난번 출발지는 장소 ID와 이름, 지역만 남기고 좌표나 
 });
 
 test('가장 최근 주의 AI 언급을 한 주 전과 견줘 새로 언급한 곳과 빠진 곳을 가른다', () => {
-  // 대림창고 12.13 [Claude, Gemini, ChatGPT] → 12.20 같은 세 곳
-  assert.deepEqual(weekChange(place('daelim')), { now: ['Claude', 'Gemini', 'ChatGPT'], gained: [], lost: [] });
-  // 어니언 성수는 12.20 주에 구글 AI 개요가 더해졌다
-  assert.deepEqual(weekChange(place('onion'))?.gained, ['구글 AI 개요']);
-  // 해례커피는 12.13 주까지 네이버 AI탭에 나오다가 12.20 주에는 없다
-  assert.deepEqual(weekChange(place('haerye')), { now: [], gained: [], lost: ['네이버 AI탭'] });
+  if (dataset.week === '2026-12-27') {
+    assert.deepEqual(weekChange(place('daelim')), {
+      now: ['Claude', 'Gemini', '구글 AI 개요'], gained: ['구글 AI 개요'], lost: ['ChatGPT'],
+    });
+    assert.deepEqual(weekChange(place('onion'))?.lost, ['Gemini']);
+    assert.deepEqual(weekChange(place('haerye')), { now: ['네이버 AI탭'], gained: ['네이버 AI탭'], lost: [] });
+  }
   for (const id of [...origins, ...picks]) {
     const change = weekChange(place(id))!;
     const rows = place(id).item.weekly;
-    assert.equal(change.now.length, rows[3].filter(Boolean).length, id);
-    assert.ok(change.gained.every((model) => change.now.includes(model)), id);
-    assert.ok(change.lost.every((model) => !change.now.includes(model)), id);
+    assert.deepEqual(change.now, dataset.models.filter((_, i) => rows[3][i]), id);
+    assert.deepEqual(change.gained, dataset.models.filter((_, i) => rows[3][i] && !rows[2][i]), id);
+    assert.deepEqual(change.lost, dataset.models.filter((_, i) => rows[2][i] && !rows[3][i]), id);
   }
   const code = '11680';
   registerArea(code, JSON.parse(readFileSync('public/korea/' + code + '.json', 'utf8')));
@@ -402,8 +430,7 @@ test('성수 질문의 가장 최근 주에서 한 주 전에 없던 곳과 빠�
   assert.equal(news.fresh, latest.filter((id) => !before.includes(id)).length);
   assert.equal(news.gone, before.filter((id) => !latest.includes(id)).length);
   assert.equal(news.now - news.fresh, before.length - news.gone, '두 주 모두 나온 곳의 수가 같아야 한다');
-  // 2026-12-20 게시본
-  if (dataset.week === '2026-12-20') assert.deepEqual(news, { now: 37, fresh: 25, gone: 19 });
+  if (dataset.week === '2026-12-27') assert.deepEqual(news, { now: 35, fresh: 19, gone: 21 });
 });
 
 test('마지막 측정 주에서 3주가 넘게 지나면 오래된 자료로 본다', () => {
@@ -429,6 +456,7 @@ test('성수 질문에서 AI 6곳의 4주 답이 얼마나 겹치는지 게시�
   assert.equal(spread.named - spread.solo, named.filter((item) => services(item) >= 2).length);
   // 한 곳만 말한 카페 가운데 표 밖 서비스가 말한 기록(extra)도 있는 곳은 따로 센다.
   assert.equal(spread.soloOutside, named.filter((item) => services(item) === 1 && item.extra > 0).length);
-  // 2026-12-20 게시본: 표의 AI 6곳이 말한 95곳 중 80곳은 그중 한 곳만(5곳은 표 밖 서비스도 말함), 가장 많이 말한 Claude도 32곳
-  assert.deepEqual(spread, { named: 95, solo: 80, soloOutside: 5, widest: 32, widestModel: 'Claude' });
+  if (dataset.week === '2026-12-27') {
+    assert.deepEqual(spread, { named: 90, solo: 69, soloOutside: 0, widest: 29, widestModel: 'Claude' });
+  }
 });

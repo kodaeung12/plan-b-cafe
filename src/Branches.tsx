@@ -1,7 +1,7 @@
 import { ArrowLeftRight, ArrowUpRight, Check, ChevronRight, QrCode, RefreshCw, Signpost } from 'lucide-react';
 import { ext, SaveButton } from './Details';
 import { type RoutePlan, assignments, splitPlan } from './scout';
-import { type Venue, metres, place, span } from './places';
+import { mentionLabel, metres, place, span } from './places';
 import { SpotTile } from './DotMaps';
 import { splitFacts, splitOptions } from './split';
 import { SourceStamp } from './PlanProof';
@@ -24,9 +24,6 @@ export function Branches({
   const facts = splitFacts(plan.start, plan.pair);
   const pairs = splitOptions(plan.start);
   const next = (pairs.findIndex(p => p.join() === plan.pair.join()) + 1) % pairs.length;
-  const name = (venue: Venue) => venue.qualified
-    ? venue.model + '만 언급 · ' + venue.count + '/4주'
-    : venue.active ? 'AI ' + venue.active + '곳 언급' : '거리 기준';
   return (
     <section className="choices scouting" aria-label="둘이 나눠 찾는 카페">
       <div className="rowHead">
@@ -50,7 +47,7 @@ export function Branches({
                 </div>
                 <div className="branchMeta">
                   <b>직선 {span(start.id,v.id)}</b>
-                  <button onClick={() => info(v.id)}>{name(v)}<ChevronRight size={14}/></button>
+                  <button onClick={() => info(v.id)}>{mentionLabel(v)}<ChevronRight size={14}/></button>
                 </div>
                 <div className="branchLinks">
                   <SourceStamp venue={v}/>

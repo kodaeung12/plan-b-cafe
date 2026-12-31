@@ -1,4 +1,4 @@
-import { isOrigin, meetPath, originPath, place, planUrl, readPlan, span, type Plan } from './places';
+import { isOrigin, meetPath, originPath, place, planUrl, readPlan, span, verifiedNearbyPair, verifiedPresetPair, type Plan } from './places';
 import { splitFacts, splitOptions } from './split';
 
 export type Scout = 1 | 2;
@@ -17,13 +17,25 @@ export function unseenSplit(start: string): RoutePlan | null {
   return plan && splitFacts(start, plan.pair).outside ? plan : null;
 }
 
+function previousSplitPair(start: string, requested: string) {
+  const pair = verifiedNearbyPair(start, requested);
+  if (!pair) return;
+  try {
+    const { legs: [first, second] } = splitFacts(start, pair);
+    if (first < second || (first === second && pair[0] < pair[1])) return pair;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+}
+
 export function readRoute(start: string, search: string): RoutePlan {
   const query = new URLSearchParams(search);
   const role = query.get('split');
   const pair = query.get('pair');
   if ((role === '1' || role === '2') && !query.has('step') && pair) {
     // The two branches are ordered by their own distance from A, not the serial B→C order.
-    const known = splitOptions(start).find((p) => p.join() === pair);
+    const known = splitOptions(start).find((p) => p.join() === pair) ||
+      verifiedPresetPair(start, pair) || previousSplitPair(start, pair);
     if (known) return { start, pair: known, scout: role === '1' ? 1 : 2, step: 0 };
   }
   return readPlan(start, search);

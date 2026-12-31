@@ -4,7 +4,7 @@ import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AreaIndex, MoreLinks, NotFound, areaIndex, moreLinks, notFound, plain, provinces, trail } from '../scripts/links';
 import { areaSources, areasPage, base as root, brand, cafeNeighbors, cafePages, measured, site } from '../scripts/page-meta';
-import { areaByCode, areaCode, areas, cafePath, origins, picks, place, registerArea } from '../src/places';
+import { areaByCode, areaCode, areas, cafePath, dataset, origins, picks, place, registerArea } from '../src/places';
 
 for (const { code } of areas)
   registerArea(code, JSON.parse(readFileSync(new URL(`../public/korea/${code}.json`, import.meta.url), 'utf8')));
@@ -21,7 +21,7 @@ test('지역 목록 쪽은 256개 지역을 시도별로 묶어 모두 링크하
   for (const { code } of areas)
     assert.equal(links.filter((href) => href === `${base}area/${code}/`).length, 1, code);
 
-  // 2026-12-20 게시본: 17개 시도. 위의 시도 줄은 각 묶음으로 내려간다.
+  // 17개 시도. 위의 시도 줄은 각 묶음으로 내려간다.
   const groups = provinces();
   assert.equal(groups.length, 17);
   assert.equal(new Set(groups.map(({ id }) => id)).size, groups.length);
@@ -58,14 +58,15 @@ test('지역 목록 쪽은 256개 지역을 시도별로 묶어 모두 링크하
       assert.doesNotMatch(row, /AI|GenRank/, area.label);
     }
   }
-  // 2026-12-20 게시본: AI 기록이 있는 지역 126곳, 그중 질문이 둘인 지역 5곳
-  assert.equal(rows.filter((row) => row.includes('AI 기록')).length, 126);
-  assert.equal(rows.filter((row) => row.split('class="record"').length === 3).length, 5);
-  // 대전 서구: 둔산 질문 20곳, 대전 질문 12곳
-  const seogu = rows.find((row) => row.includes('area/30170/'))!;
-  assert.ok(seogu.includes('<b>AI 기록 20곳</b><span>‘둔산 카페 추천해 줘’</span>'));
-  assert.ok(seogu.includes('<b>AI 기록 12곳</b><span>‘대전 카페 추천해 줘’</span>'));
-  assert.doesNotMatch(seogu, /AI 기록 32곳/);
+  assert.equal(rows.filter((row) => row.includes('AI 기록')).length, areas.filter(({ ai }) => ai > 0).length);
+  if (dataset.week === '2026-12-27') {
+    assert.equal(rows.filter((row) => row.includes('AI 기록')).length, 127);
+    assert.equal(rows.filter((row) => row.split('class="record"').length === 3).length, 5);
+    const seogu = rows.find((row) => row.includes('area/30170/'))!;
+    assert.ok(seogu.includes('<b>AI 기록 19곳</b><span>‘둔산 카페 추천해 줘’</span>'));
+    assert.ok(seogu.includes('<b>AI 기록 12곳</b><span>‘대전 카페 추천해 줘’</span>'));
+    assert.doesNotMatch(seogu, /AI 기록 31곳/);
+  }
   assert.ok(markup.includes(`<h1>전국 ${areas.length}개 시군구</h1>`));
   assert.ok(links.includes(base), '홈으로 가는 링크');
   assert.doesNotMatch(markup, unknown);

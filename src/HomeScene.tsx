@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { DotLegend, neighbours, useDistricts } from './DotMaps';
 import { forkScene, ifFull, sceneBox, sceneRects } from './forkScene';
 import { drawLocalStreets, hasLocalStreets, loadLocalStreets } from './mapStreets';
@@ -6,6 +6,10 @@ import { span, type Venue } from './places';
 
 const percent = (value: number, whole: number) => ((value / whole) * 100).toFixed(2) + '%';
 const spot = ([x, y]: readonly number[]) => ({ left: percent(x, sceneBox.w), top: percent(y, sceneBox.h) });
+const labelSpot = ([x, y]: readonly number[], shift: number): CSSProperties => ({
+  ...spot([x + shift, y]),
+  '--fork-tip-offset': ((-shift / sceneBox.w) * 100).toFixed(2) + 'cqw',
+} as CSSProperties);
 
 // The home page's opening scene, drawn from the coordinates of the Seongsu example: the cafe that is full,
 // the two cafes its two visitors split up for, and the straight-line distance to each.
@@ -78,7 +82,7 @@ export function ForkScene({ start, team, href }: { start: Venue; team: Venue[]; 
           {stops.map((at, i) => (
             <i className={'forkSpot flag' + i} key={i} style={spot(at)} />
           ))}
-          <span className={'forkTag' + (scene.startBelow ? ' under' : '')} style={spot(here)}>
+          <span className={'forkTag' + (scene.startBelow ? ' under' : '')} style={labelSpot(here, scene.labelShift[0])}>
             <b>{ifFull(start.short)[0]}</b>
             {ifFull(start.short)[1]}
           </span>
@@ -86,7 +90,7 @@ export function ForkScene({ start, team, href }: { start: Venue; team: Venue[]; 
             <span
               className={'forkCallout flag' + i + (scene.below[i] ? ' under' : '') + ['', ' east', ' west'].at(scene.lean[i])}
               key={v.id}
-              style={spot(stops[i])}
+              style={labelSpot(stops[i], scene.labelShift[i + 1])}
             >
               <span>
                 <b>{i ? '친구' : '나'}</b>

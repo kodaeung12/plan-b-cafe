@@ -552,6 +552,19 @@ function nearby(start: string) {
   return pairs;
 }
 
+export function verifiedNearbyPair(start: Origin, requested: string): Plan['pair'] | undefined {
+  const parts = requested.split(',');
+  if (parts.length !== 2 || !parts.every(isOrigin) || !isOrigin(start) ||
+      isPresetOrigin(start) || !groups.has(areaCode(start))) return;
+
+  // A new AI record can change the shortlist while the two registered destinations are still nearby.
+  const { ranked } = nearbyCandidates(start);
+  const [first, second] = parts;
+  const a = ranked.find(({ id }) => id === first);
+  const b = ranked.find(({ id }) => id === second);
+  if (a && b && canPair(a, b, distance(first, second))) return [first, second];
+}
+
 function legacyNearbyPair(start: string, pair: string) {
   const [first, second, ...rest] = pair.split(',');
   if (!first || !second || rest.length || !isOrigin(first) || !isOrigin(second)) return;
@@ -575,23 +588,31 @@ function legacyNearbyPair(start: string, pair: string) {
   }
   return choices.find((choice) => choice.join() === pair);
 }
-export function options(start: Origin) {
-  if (!isPresetOrigin(start)) return nearby(start);
-  // Within this radius, a repeat mention matters more than a few metres.
-  const venues = picks.filter((id) => place(id).qualified && distance(start, id) <= 680);
-  const ranked = venues.sort(
-    (a, b) => place(b).count - place(a).count || distance(start, a) - distance(start, b),
-  );
+function presetPairs(start: Origin, repeatsOnly = false) {
+  const ranked = nearbyVenues(start, picks)
+    .filter(({ d, v }) => d <= 680 && (!repeatsOnly || v.qualified))
+    .sort((a, b) => evidenceRank(a.v) - evidenceRank(b.v) || b.v.count - a.v.count || a.d - b.d);
   const pairs: [Pick, Pick][] = [];
   for (let i = 0; i < ranked.length; i++) {
     for (let j = i + 1; j < ranked.length; j++) {
-      let [a, b] = [ranked[i], ranked[j]];
-      if (distance(a, b) > 800) continue;
-      if (distance(start, a) > distance(start, b)) [a, b] = [b, a];
-      pairs.push([a, b]);
+      const [a, b] = [ranked[i], ranked[j]];
+      const leg = distance(a.id, b.id);
+      if (leg > 800 || !canPair(a, b, leg)) continue;
+      pairs.push(a.d <= b.d ? [a.id, b.id] : [b.id, a.id]);
     }
   }
   return pairs;
+}
+
+// A verified Seongsu pair can still be shared after its AI evidence changes.
+export function verifiedPresetPair(start: Origin, requested: string) {
+  if (isPresetOrigin(start)) return presetPairs(start).find((pair) => pair.join() === requested);
+}
+
+export function options(start: Origin) {
+  if (!isPresetOrigin(start)) return nearby(start);
+  const repeats = presetPairs(start, true);
+  return repeats.length ? repeats : presetPairs(start);
 }
 export function planFor(start: Origin): Plan {
   const pair = options(start)[0];
@@ -602,9 +623,10 @@ export function readPlan(start: Origin, search: string): Plan {
   const q = new URLSearchParams(search);
   const choices = options(start);
   const requested = q.get('pair');
-  const pair =
-    choices.find((r) => r.join() === requested) ||
-    (requested && !isPresetOrigin(start) ? legacyNearbyPair(start, requested) : undefined);
+  const pair = requested === null ? undefined : choices.find((r) => r.join() === requested) || (
+    isPresetOrigin(start) ? verifiedPresetPair(start, requested)
+      : verifiedNearbyPair(start, requested) || legacyNearbyPair(start, requested)
+  );
   if (requested !== null && !pair) return planFor(start);
   return {
     start,
@@ -643,3 +665,7 @@ export function planUrl(base: string, p: Plan) {
   if (p.step) u.searchParams.set('step', String(p.step));
   return u.href;
 }
+
+export const mentionLabel = (venue: Venue) => venue.qualified
+    ? venue.model + '만 언급 · ' + venue.count + '/4주'
+    : venue.active ? 'AI ' + venue.active + '곳 언급' : '거리 기준';

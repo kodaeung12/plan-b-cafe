@@ -383,7 +383,7 @@ export function Together({ siteUrl = __TOGETHER_SITE_URL__ }: { siteUrl?: string
     <button className="evidence" onClick={() => selectTab(2)}>
       <Sparkles size={15} />
       <span>
-        {marked.length === 1 ? marked[0] + '만 언급' : marked.length + '개 AI가 함께 언급'} · 4주 중{' '}
+        {marked.length === 1 ? marked[0] + '만 언급' : marked.length + '개 AI가 언급'} · 4주 중{' '}
         {mentionWeeks}주
       </span>
       <span className="sparks" aria-hidden="true">
@@ -861,8 +861,8 @@ export function Together({ siteUrl = __TOGETHER_SITE_URL__ }: { siteUrl?: string
                   {modes}
                 </div>
                 <p>
-                  GenRank.com에서 4주 중 2주 이상 등장한 카페를 비교했어요. 각 그룹에서 ‘{methods[mode]}’
-                  기준으로 고른 결과예요.
+                  GenRank.com에서 4주 중 2주 이상 등장한 카페를 비교했어요. 언급한 AI는 4주 전체를 기준으로
+                  세고, 각 그룹에서 ‘{methods[mode]}’ 기준으로 골랐어요.
                 </p>
                 <div className="aiButtons">
                   {choices.map((v, i) => (
@@ -876,7 +876,7 @@ export function Together({ siteUrl = __TOGETHER_SITE_URL__ }: { siteUrl?: string
                       }}
                     >
                       <span>
-                        {i ? '여러 AI가 함께 언급' : '한 AI만 언급'} · {lists[i].length}곳
+                        {i ? '여러 AI가 언급' : '한 AI만 언급'} · {lists[i].length}곳
                       </span>
                       <b>
                         {v?.stop.name ?? '후보 없음'}

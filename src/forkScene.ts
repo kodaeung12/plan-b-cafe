@@ -24,19 +24,68 @@ const around = ([x, y]: Point, r: number): Rect => [x - r, y - r, x + r, y + r];
 const reach = 20;
 export type Lean = -1 | 0 | 1;
 // A card sits centred on its mark, or leans west or east of it to clear a dotted line.
-function label([x, y]: Point, { w, h, gap }: typeof card, below: boolean, lean: Lean = 0): Rect {
+function label([x, y]: Point, { w, h, gap }: typeof card, below: boolean, lean: Lean = 0, shift = 0): Rect {
   const top = below ? y + gap : y - gap - h;
-  const left = lean < 0 ? x + reach - w : lean > 0 ? x - reach : x - w / 2;
+  const left = (lean < 0 ? x + reach - w : lean > 0 ? x - reach : x - w / 2) + shift;
   return [left, top, left + w, top + h];
 }
 const onLine = ([l, t, r, b]: Rect, from: Point, to: Point) => {
-  for (let step = 0; step <= 100; step++) {
-    const x = from[0] + ((to[0] - from[0]) * step) / 100;
-    const y = from[1] + ((to[1] - from[1]) * step) / 100;
-    if (x > l && x < r && y > t && y < b) return true;
+  // Clip the segment to the card's bounds, with room for the line's 2.4-unit stroke.
+  const stroke = 1.2;
+  let entry = 0;
+  let exit = 1;
+  for (const [axis, low, high] of [[0, l - stroke, r + stroke], [1, t - stroke, b + stroke]] as const) {
+    const delta = to[axis] - from[axis];
+    if (!delta) {
+      if (from[axis] <= low || from[axis] >= high) return false;
+      continue;
+    }
+    const a = (low - from[axis]) / delta;
+    const b = (high - from[axis]) / delta;
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (entry >= exit) return false;
   }
-  return false;
+  return true;
 };
+
+type Placement = { below: boolean; lean: Lean; shift: number; rect: Rect };
+
+function arrange(at: Point[], preferred: boolean[]) {
+  const marks = at.map((point) => around(point, markRadius));
+  const lines = at.slice(1);
+  const candidates = at.map((point, i) => {
+    const size = i ? card : tag;
+    const leans: Lean[] = i ? [0, -1, 1] : [0];
+    return [0, -8, 8, -16, 16, -24, 24, -32, 32].flatMap((shift) =>
+      leans.flatMap((lean) => [preferred[i], !preferred[i]].flatMap((below): Placement[] => {
+        const rect = label(point, size, below, lean, shift);
+        // Leave room along the card's edge for its pointer to stay aligned to the mark.
+        if (point[0] - rect[0] < 9 || rect[2] - point[0] < 9 ||
+          rect[0] < 0 || rect[2] > sceneBox.w || rect[1] < 0 || rect[3] > sceneBox.h ||
+          marks.some((mark, j) => i !== j && overlap(rect, mark))) return [];
+        return [{ below, lean, shift, rect }];
+      })),
+    );
+  });
+  const clear = candidates.map((choices) => choices.filter(({ rect }) => !lines.some((stop) => onLine(rect, at[0], stop))));
+
+  // A card's first good position can block a later card. Try the whole layout before settling any label.
+  const layout = (choices: Placement[][], placed: Placement[] = []): Placement[] | undefined => {
+    if (placed.length === choices.length) return placed;
+    for (const candidate of choices[placed.length]) {
+      if (placed.some(({ rect }) => overlap(rect, candidate.rect))) continue;
+      const settled = layout(choices, [...placed, candidate]);
+      if (settled) return settled;
+    }
+  };
+
+  return layout(clear.map((choices) => choices.filter(({ shift }) => shift === 0))) ||
+    layout(clear) || layout(candidates) ||
+    candidates.map((choices, i) => choices[0] ?? {
+      below: preferred[i], lean: 0 as const, shift: 0, rect: label(at[i], i ? card : tag, preferred[i]),
+    });
+}
 
 export function forkScene(start: Coordinate, stops: Coordinate[]) {
   const spots = [start, ...stops];
@@ -54,36 +103,8 @@ export function forkScene(start: Coordinate, stops: Coordinate[]) {
   };
   const at = spots.map(project);
 
-  const marks = at.map((point) => around(point, markRadius));
-  const taken: Rect[] = [];
-  const fits = (rect: Rect, own: number) =>
-    rect[0] >= 0 &&
-    rect[2] <= sceneBox.w &&
-    rect[1] >= 0 &&
-    rect[3] <= sceneBox.h &&
-    !marks.some((mark, i) => i !== own && overlap(rect, mark)) &&
-    !taken.some((other) => overlap(rect, other));
-  // The start's label is settled first, then each cafe's card finds the side that is still free.
-  const settle = (i: number, size: typeof card, preferBelow: boolean): [below: boolean, lean: Lean] => {
-    // A cafe's card first looks for a place clear of both dotted lines, centred or leaning to one side.
-    const clear = (rect: Rect) => fits(rect, i) && !at.slice(1).some((stop) => onLine(rect, at[0], stop));
-    const leans: Lean[] = i ? [0, -1, 1] : [];
-    for (const lean of leans)
-      for (const side of [preferBelow, !preferBelow])
-        if (clear(label(at[i], size, side, lean))) {
-          taken.push(label(at[i], size, side, lean));
-          return [side, lean];
-        }
-    const below = fits(label(at[i], size, preferBelow), i) || !fits(label(at[i], size, !preferBelow), i)
-      ? preferBelow
-      : !preferBelow;
-    taken.push(label(at[i], size, below));
-    return [below, 0];
-  };
-  const [startBelow] = settle(0, tag, start.lat !== north || stops.length === 0);
-  const settled = stops.map((stop, i) => settle(i + 1, card, stop.lat === south && start.lat !== south));
-  const below = settled.map(([side]) => side);
-  const lean = settled.map(([, to]) => to);
+  const placement = arrange(at, [start.lat !== north || stops.length === 0,
+    ...stops.map((stop) => stop.lat === south && start.lat !== south)]);
 
   // The ground under the whole frame, the labels' room included.
   const perLon = inner.w / (map.bounds.east - map.bounds.west);
@@ -97,9 +118,10 @@ export function forkScene(start: Coordinate, stops: Coordinate[]) {
 
   return {
     at,
-    startBelow,
-    below,
-    lean,
+    startBelow: placement[0].below,
+    below: placement.slice(1).map(({ below }) => below),
+    lean: placement.slice(1).map(({ lean }) => lean),
+    labelShift: placement.map(({ shift }) => shift),
     project,
     inside: ([px, py]: Point) => px >= 0 && px <= sceneBox.w && py >= 0 && py <= sceneBox.h,
     perMetre: map.perMetre,
@@ -114,9 +136,11 @@ export function forkScene(start: Coordinate, stops: Coordinate[]) {
 }
 
 // Where the marks and the labels lie, in drawing units. The start comes first in both lists.
-export function sceneRects({ at, startBelow, below, lean }: Pick<ReturnType<typeof forkScene>, 'at' | 'startBelow' | 'below' | 'lean'>) {
+export function sceneRects({ at, startBelow, below, lean, labelShift }: Pick<ReturnType<typeof forkScene>, 'at' | 'startBelow' | 'below' | 'lean' | 'labelShift'>) {
   return {
     marks: at.map((point) => around(point, markRadius)),
-    labels: at.map((point, i) => (i ? label(point, card, below[i - 1], lean[i - 1]) : label(point, tag, startBelow))),
+    labels: at.map((point, i) => i
+      ? label(point, card, below[i - 1], lean[i - 1], labelShift[i])
+      : label(point, tag, startBelow, 0, labelShift[0])),
   };
 }

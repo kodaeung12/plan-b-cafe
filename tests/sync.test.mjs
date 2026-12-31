@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { aggregate, createGenRankReader, latestCompletedWeek, readApi, readLocal, windowWeeks } from '../scripts/sync.mjs';
+import { createGenRankReader } from '../src/genrank-api.mjs';
+import { aggregate, latestCompletedWeek, readApi, readLocal, windowWeeks } from '../scripts/sync.mjs';
 
 const week = '2026-12-20';
 const weeks = ['2026-11-29', '2026-12-06', '2026-12-13', week];
@@ -143,10 +144,20 @@ test('남은 할당량으로 묶음 요청을 처리할 수 없으면 재시도�
   assert.equal(requests, 1);
 });
 
+test('허용된 API 경로가 아니면 인증 요청 전에 거절한다', async () => {
+  let calls = 0;
+  const get = createGenRankReader('test-key', { fetcher: async () => { calls++; } });
+  for (const route of ['//example.com', '/../runs', '/questions/../../results', '/runs?key=value']) {
+    await assert.rejects(get(route), /경로/u);
+  }
+  assert.equal(calls, 0);
+});
+
 test('게시본의 주차별 수와 4주 집계가 일치한다', async () => {
   const published = JSON.parse(await readFile(new URL('../data/published.json', import.meta.url), 'utf8'));
-  assert.deepEqual(published.weeks, weeks);
-  assert.deepEqual(published.stats, { total: 95, solo: 23, strict: 21, common: 3 });
+  assert.equal(published.week, '2026-12-27');
+  assert.deepEqual(published.weeks, windowWeeks(published.week));
+  assert.deepEqual(published.stats, { total: 90, solo: 16, strict: 16, common: 2 });
   assert.equal(published.places.length, published.stats.total);
   for (const place of published.places) {
     assert.deepEqual(Object.keys(place), ['id', 'name', 'counts', 'extra', 'weekly']);

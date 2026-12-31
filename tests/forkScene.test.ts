@@ -11,6 +11,19 @@ const trio = (start: string) => {
   return [plan.start, ...plan.pair].map(place);
 };
 const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+const checkLines = (scene: ReturnType<typeof forkScene>) => {
+  const { labels } = sceneRects(scene);
+  const [start, ...stops] = scene.at;
+  for (const [i, [l, t, r, b]] of labels.entries()) {
+    for (const [x, y] of stops) {
+      for (let step = 0; step <= 100; step++) {
+        const px = start[0] + ((x - start[0]) * step) / 100;
+        const py = start[1] + ((y - start[1]) * step) / 100;
+        assert.ok(!(px > l && px < r && py > t && py < b), `label ${i} lies on a line at ${px},${py}`);
+      }
+    }
+  }
+};
 
 test('the home scene puts the start and both cafes inside the frame, north up', () => {
   const [start, mine, friend] = trio('daelim');
@@ -49,6 +62,7 @@ for (const start of origins) {
         if (j === i + rects.labels.length) continue;
         assert.ok(!overlap(all[i], all[j]), `${i} over ${j}: ${all[i]} / ${all[j]}`);
       }
+    checkLines(scene);
   });
 }
 
@@ -109,19 +123,22 @@ test('출발 카페 이름표는 만석을 가정으로 말하고 받침에 맞�
 });
 
 test('a name card keeps off both dotted lines when the scene has a place for it that is clear of them', () => {
-  const spots = trio('daelim');
-  const scene = forkScene(spots[0], spots.slice(1));
-  const { labels } = sceneRects(scene);
-  const [start, ...stops] = scene.at;
-  for (const [i, [l, t, r, b]] of labels.slice(1).entries()) {
-    for (const [x, y] of stops) {
-      for (let step = 0; step <= 100; step++) {
-        const px = start[0] + ((x - start[0]) * step) / 100;
-        const py = start[1] + ((y - start[1]) * step) / 100;
-        assert.ok(!(px > l && px < r && py > t && py < b), `card ${i} lies on a line at ${px},${py}`);
-      }
-    }
-  }
+  const scene = forkScene(place('daelim'), ['brewing', 'haerye'].map(place));
+  checkLines(scene);
   // The friend's card sits over its cafe and leans west, away from the line that leaves the cafe eastward.
   assert.deepEqual(scene.lean, [0, -1]);
+  assert.deepEqual(scene.labelShift, [0, 0, 0]);
+});
+
+test('the Haerye and Thousand callouts clear each other and both dotted lines', () => {
+  const scene = forkScene(place('daelim'), ['haerye', 'thousand'].map(place));
+  const { labels, marks } = sceneRects(scene);
+  checkLines(scene);
+  labels.forEach((rect, i) => {
+    const [l, t, r, b] = rect;
+    assert.ok(l >= 0 && t >= 0 && r <= sceneBox.w && b <= sceneBox.h);
+    assert.ok(l < scene.at[i][0] && scene.at[i][0] < r, 'the card still points to its own mark');
+    assert.ok(!labels.some((other, j) => j !== i && overlap(rect, other)));
+    assert.ok(!marks.some((mark, j) => j !== i && overlap(rect, mark)));
+  });
 });

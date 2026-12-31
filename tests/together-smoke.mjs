@@ -55,7 +55,7 @@ try {
   withOrigin.searchParams.set('from', 'onion');
   await page.goto(withOrigin.href);
   await page.getByRole('button', { name: '나 · 만석 어니언 성수', exact: true }).waitFor();
-  if (week === '2026-12-20') {
+  if (week === '2026-12-27') {
     withOrigin.searchParams.set('from', '11200-abf56de04f');
     await page.goto(withOrigin.href);
     await page.getByRole('button', { name: '나 · 만석 라에비뉴', exact: true }).waitFor();
@@ -123,22 +123,22 @@ try {
   await press('선정 기준');
   assert.match(await page.locator('dialog').innerText(), /직선거리/);
   await press('닫기');
-  if (week === '2026-12-20') {
+  if (week === '2026-12-27') {
     await page.setViewportSize({ width: 320, height: 844 });
     const names = new Set();
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 3; i++) {
       await page.waitForFunction(() => document.querySelectorAll('.tagPin span').length === 3);
       names.add(await destination());
       assert.ok(await page.locator('.goal').isVisible());
       await press('다음 카페');
     }
-    assert.equal(names.size, 6);
+    assert.equal(names.size, 3);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.waitForFunction(() => document.querySelectorAll('.tagPin').length === 3);
       assert.equal(await destination(), '라에비뉴');
 
-      assert.match(await page.locator('.insight').innerText(), /473m 더 가면 친구 2의 이동 거리가 406m 줄어요/);
+      assert.match(await page.locator('.insight').innerText(), /190m 더 가면 친구 2의 이동 거리가 58m 줄어요/);
       await press('여러 AI 언급 최장 거리 646m');
       assert.equal(await destination(), '삼옥');
       await press('한 AI만 언급 최장 거리 588m');
@@ -146,9 +146,9 @@ try {
       await page.locator('.insight').click();
       const details = await page.locator('dialog').innerText();
       assert.match(details, /58m/);
-      assert.match(details, /406m/);
-      await press('파벤 고르기');
-      assert.equal(await destination(), '파벤');
+      assert.equal(details.match(/58m 짧아요/g)?.length, 2);
+      await press('해례커피 고르기');
+      assert.equal(await destination(), '클래식 해례커피 성수본점');
       await press('먼 친구 배려 추천으로 돌아가기');
       await press('다음 카페');
       assert.equal(await destination(), '차백도 성수점');
@@ -168,14 +168,14 @@ try {
       await press('현재 약속 저장');
       await press('먼 친구 배려 추천으로 돌아가기');
       await press('총거리 최소');
-      assert.equal(await destination(), '브루잉 세레모니');
+      assert.equal(await destination(), '차백도 성수점');
       await press('내게 가까운 곳');
-      assert.equal(await destination(), '파벤');
+      assert.equal(await destination(), '클래식 해례커피 성수본점');
       await press('먼 친구 배려');
       await press('카페 비교');
-      assert.equal(await page.locator('.optTable button').count(), 6);
+      assert.equal(await page.locator('.optTable button').count(), 3);
       await press('AI 추천 기록');
-      assert.equal(await page.locator('.matrix svg').count(), 2);
+      assert.equal(await page.locator('.matrix svg').count(), 3);
       await page.locator('.aiButtons button').last().click();
       assert.equal(await destination(), '삼옥');
       await page.locator('.evidence').click();
@@ -191,7 +191,7 @@ try {
       await page.locator('#limit').press('Home');
       assert.ok(await page.locator('.empty').isVisible());
       await press('거리 범위 넓히기');
-      assert.equal(await destination(), '파벤');
+      assert.equal(await destination(), '클래식 해례커피 성수본점');
       await reset();
       await press('친구 추가');
       await page.getByLabel('위치 검색').fill('서울숲역');
