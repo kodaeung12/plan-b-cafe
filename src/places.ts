@@ -341,6 +341,26 @@ export function answerSpread() {
     widestModel: dataset.models[perService.indexOf(widest)],
   };
 }
+// The same count for one district outside Seongsu, over the cafes of its list that carry a GenRank record. Its question
+// named more cafes than the store register could match, so these are the recorded ones and not every cafe named.
+// Five districts have two questions. A cafe found under the neighbourhood's was not looked up under the city's, so the
+// two do not add up, and only the question with the most cafes is counted.
+// Under `spreadLimit` cafes there is too little to tell. The district's rows have to be registered before this is called.
+export const spreadLimit = 5;
+export function areaSpread(code: string) {
+  if (code === areaCode(origins[0])) return;
+  const byQuestion = new Map<string, Venue[]>();
+  for (const venue of areaVenues(code).map(place)) {
+    if (!venue.active || !venue.slug) continue;
+    byQuestion.set(venue.slug, [...(byQuestion.get(venue.slug) || []), venue]);
+  }
+  const [most] = [...byQuestion.values()].sort((a, b) => b.length - a.length || a[0].slug.localeCompare(b[0].slug));
+  if (!most || most.length < spreadLimit) return;
+  const solo = most.filter((venue) => venue.active === 1).length;
+  if (!solo) return;
+  const { areaLabel, question } = most[0];
+  return { label: areaLabel, question, link: questionLink(most[0]), named: most.length, solo, several: byQuestion.size > 1 };
+}
 export const weekLabel = (week: string = dataset.week) => week.slice(5).replace('-', '.') + ' 주';
 // The home page offers the last start again. Only the place ID, its public name and area,
 // and which AI services named it in the week on screen are kept.
@@ -627,6 +647,49 @@ export function describe(p: Plan) {
     total: routeTotal(current, left),
     reverse: routeTotal(current, [...left].reverse()),
   };
+}
+// What is left to try once B and C are both full: the start's other choices, nearest to C first.
+export function unvisited(p: Plan) {
+  const last = p.pair[1];
+  return [...new Set(options(p.start).flat())]
+    .filter((id) => !p.pair.includes(id))
+    .sort((a, b) => distance(last, a) - distance(last, b));
+}
+// Those choices were picked by their distance from the start, so cafes right beside C can be missing from them.
+// Every cafe round C that is known so far, nearest first, without the three already asked.
+// Another cafe in B's building still counts, as it does among the start's own choices.
+function aroundLast(p: Plan, districts: readonly string[]) {
+  const [start, first] = [p.start, p.pair[0]].map(place);
+  const pool = [...unvisited(p), ...picks, ...areaVenues(areaCode(p.start)), ...cafesAround(p.start, districts)];
+  return nearbyVenues(p.pair[1], [...new Set(pool)]).filter(
+    ({ v }) =>
+      v.id !== first.id && v.name !== first.name &&
+      v.name !== start.name && v.fullAddr !== start.fullAddr && distance(start.id, v.id) >= 15,
+  );
+}
+const closestShown = 3;
+const lastCount = (p: Plan) => Math.max(closestShown, unvisited(p).length);
+// The ground a cafe must stand on to be nearer to C than the ones the start's own district offers.
+// Only the districts that reach into it can change the list, so only their lists are worth a download.
+// The hand-checked Seongsu starts keep their own choices.
+export function lastGround(p: Plan) {
+  if (isPresetOrigin(p.start)) return;
+  const known = aroundLast(p, []);
+  const reach = (known[lastCount(p) - 1]?.d ?? nearbyRadius) * 1.01;
+  const { lat, lon } = place(p.pair[1]);
+  const north = reach / 111195;
+  const east = north / Math.cos((lat * Math.PI) / 180);
+  return { south: lat - north, north: lat + north, west: lon - east, east: lon + east };
+}
+// The closest cafes to C come first in the choice, then the start's choices an AI service named, then the next closest.
+// As many as before, so the list keeps its height when it is drawn again.
+export function afterBoth(p: Plan, districts: readonly string[]) {
+  if (isPresetOrigin(p.start)) return unvisited(p);
+  const near = aroundLast(p, districts).map(({ id }) => id);
+  const said = unvisited(p).filter((id) => place(id).active && near.includes(id));
+  const chosen = new Set([...near.slice(0, closestShown), ...said, ...near]);
+  const kept = new Set([...chosen].slice(0, lastCount(p)));
+  return near.filter((id) => kept.has(id));
 }
 export function sourceUrl(id: Key) {
   return place(id).mapUrl;

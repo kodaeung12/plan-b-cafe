@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { ext } from './Details';
-import { districtsIn, dotPath, miniMap, nameSpots, nameWidth, spread, type Ground, type MiniBox } from './dotMap';
+import { districtsIn, dotPath, miniMap, nameSpots, nameWidth, spanToHold, spread, type Ground, type MiniBox } from './dotMap';
 import type { Point } from './mapProjection';
-import { areaCode, cafesAround, dataset, listsToFetch, loadArea, place, questionLink, span, type Key, type Venue } from './places';
+import { afterBoth, areaCode, cafesAround, dataset, lastGround, listsToFetch, loadArea, place, questionLink, span, unvisited, type Key, type Plan, type Venue } from './places';
 
 // The districts whose lists were fetched for a drawing after the page came up.
 // The first HTML is drawn from the starting cafe's district alone, because that is all the browser holds when it
@@ -17,8 +17,12 @@ const watch = (watcher: () => void) => {
 };
 // `beyond` is false where only the cafe's own district is worth a download, as on the home page.
 export function useDistricts(ground: Ground, around: Key, beyond = true) {
+  return useLists([...listsToFetch(around), ...(beyond ? districtsIn(ground, areaCode(around)) : [])].join());
+}
+
+// Asks for these districts' lists and gives back the ones that have come.
+function useLists(codes: string) {
   useSyncExternalStore(watch, () => fetches, () => 0);
-  const codes = [...listsToFetch(around), ...(beyond ? districtsIn(ground, areaCode(around)) : [])].join();
   useEffect(() => {
     // A visitor who asked the browser to save data keeps the lighter drawing.
     if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
@@ -36,6 +40,22 @@ export function useDistricts(ground: Ground, around: Key, beyond = true) {
     }
   }, [codes]);
   return codes ? codes.split(',').filter((code) => fetched.has(code)) : [];
+}
+
+// The cafes to offer once B and C are both full, nearest to C first. C may stand in or beside another district,
+// so that list is asked for as soon as B is full. Until it comes, or if it does not, the start's own choices stay.
+export function useLastStops(plan: Plan) {
+  const { start, step } = plan;
+  const pair = plan.pair.join();
+  const codes = useMemo(() => {
+    const ground = step ? lastGround(plan) : undefined;
+    return ground ? districtsIn(ground, areaCode(start)).join() : '';
+  }, [start, pair, step > 0]);
+  const come = useLists(codes).join();
+  return useMemo(
+    () => (step < 2 ? [] : come === codes ? afterBoth(plan, codes ? codes.split(',') : []) : unvisited(plan)),
+    [start, pair, step, codes, come],
+  );
 }
 
 // The other registered cafes inside the frame: the ones an AI service named in the four weeks, and the rest.
@@ -64,11 +84,26 @@ export function neighbours(
 }
 
 const field: MiniBox = { w: 300, h: 76, pad: 14, span: 250 };
+// Once B and C are both full, the drawing widens to hold this many of the closest cafes, up to this many metres
+// above and below C.
+const heldNear = 3;
+const heldReach = 600;
 // The four measured weeks, written as the home page writes them, so the legend stays on one line on a phone.
 export const measured = dataset.weeks[0].slice(5).replace('-', '.') + '–' + dataset.week.slice(5).replace('-', '.');
 const percent = (value: number, whole: number) => ((value / whole) * 100).toFixed(2) + '%';
 // Half the width of the start mark and of a lettered pin on a phone, in drawing units, with a little air.
 const pinRadii = [9, 12.5, 12.5];
+// The same for the start mark and the numbers of the closest offers round a cafe drawn alone.
+const orderRadii = [9, 11.5, 11.5, 11.5];
+
+// The frame round a cafe drawn alone, and the closest offers it holds.
+function alone(spot: Venue, next: Key[]) {
+  const near = next.slice(0, heldNear).map(place);
+  const map = miniMap([spot], { ...field, span: near.length ? spanToHold(spot, near, field, heldReach) : field.span });
+  return { map, near: near.filter((v) => map.inside(map.project(v))) };
+}
+// The offers the drawing numbers, in that order, so the list can carry the same numbers.
+export const numbered = (spot: Key, next: Key[]) => alone(place(spot), next).near.map((v) => v.id);
 // A drawing unit is at least this many pixels: the frame on a 320px-wide phone. A name is 12px type in a 16px line.
 const narrowest = 0.9;
 const nameBox = (text: string) => ({ w: (nameWidth(text) + 10) / narrowest, h: 16 / narrowest });
@@ -112,6 +147,7 @@ export function AreaMap({
   around,
   split,
   bare,
+  next = [],
 }: {
   spots: Venue[];
   labels: string[];
@@ -119,11 +155,17 @@ export function AreaMap({
   split?: boolean;
   // The card beside the drawing already names both cafes by the same marks, so a pin keeps only its length.
   bare?: boolean;
+  // The cafes offered round a cafe drawn alone, nearest first.
+  next?: Key[];
 }) {
   const key = spots.map((v) => v.id).join();
+  const held = spots.length === 1 ? next.slice(0, heldNear).join() : '';
   const view = useMemo(() => {
-    const map = miniMap(spots, field);
+    const lone = spots.length === 1 ? alone(spots[0], held ? held.split(',') : []) : undefined;
+    const map = lone ? lone.map : miniMap(spots, field);
     const at = spots.map(map.project);
+    const nearAt = lone ? lone.near.map(map.project) : [];
+    const order = spread([at[0], ...nearAt], orderRadii, field).slice(1);
     // Cafes next door to each other would hide one another's pins, so those pins step aside.
     const pins = spread(at, pinRadii, field);
     // Each pin's cafe and the straight-line length of the dotted leg that ends at it.
@@ -133,9 +175,9 @@ export function AreaMap({
       (split || !i ? '' : 'B에서 ') + span((split || !i ? spots[0] : spots[i]).id, v.id),
     ]);
     const names = nameSpots(pins, pinRadii, texts.map((text) => nameBox(text.join(' ').trim())), field);
-    return { map, at, pins, texts, names };
+    return { map, at, pins, texts, names, nearAt, order };
     // The ids name the cafes, and a cafe's coordinates do not change while the page is open.
-  }, [key, split, bare]);
+  }, [key, split, bare, held]);
   const districts = useDistricts(view.map.bounds, around).join();
   const dots = useMemo(
     () => neighbours(view.map, spots, around, districts ? districts.split(',') : []),
@@ -163,6 +205,12 @@ export function AreaMap({
                 </g>
               ),
           )}
+          {view.nearAt.map(
+            ([x, y], i) =>
+              shifted([x, y], view.order[i]) && (
+                <path className="orderLead" key={i} d={`M${x} ${y}L${view.order[i][0]} ${view.order[i][1]}`} />
+              ),
+          )}
         </svg>
         <i className="here" style={{ left: percent(here[0], field.w), top: percent(here[1], field.h) }} />
         {pins.map(([x, y], i) => (
@@ -172,6 +220,11 @@ export function AreaMap({
             style={{ left: percent(x, field.w), top: percent(y, field.h) }}
           >
             {labels[i]}
+          </b>
+        ))}
+        {view.order.map(([x, y], i) => (
+          <b className="order" key={i} style={{ left: percent(x, field.w), top: percent(y, field.h) }}>
+            {i + 1}
           </b>
         ))}
         {view.names.map(
